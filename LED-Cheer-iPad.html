@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#000000">
+    <title>LED Cheer Board for iPad</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #151515; color: white; font-family: Arial, sans-serif; }
+        #display {
+            width: 100%; height: 65vh; background: black;
+            display: flex; justify-content: center; align-items: center;
+            position: relative; overflow: hidden;
+        }
+        #text {
+            display: block; color: hotpink; font-size: 80px; font-weight: 900;
+            line-height: 1.35; white-space: pre; text-shadow: 0 0 20px currentColor;
+        }
+        #controls { padding: 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+        input, button, select { padding: 10px; font-size: 16px; max-width: 100%; }
+        label { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        #track { flex: 0 0 auto; width: max-content; }
+        #content { position: relative; }
+        @keyframes scrollLeft {
+            from { transform: translateX(var(--travel-x)); }
+            to { transform: translateX(calc(-1 * var(--travel-x))); }
+        }
+        @keyframes scrollUp {
+            from { transform: translateY(var(--travel-y)); }
+            to { transform: translateY(calc(-1 * var(--travel-y))); }
+        }
+        #track.left, #track.right { animation: scrollLeft var(--duration, 8s) linear infinite; }
+        #track.up, #track.down { animation: scrollUp var(--duration, 8s) linear infinite; }
+        #track.right, #track.down { animation-direction: reverse; }
+        #matrix { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+        #content.led #text { visibility: hidden; }
+        #content.led #matrix { display: block; }
+
+        #exit { display: none; position: absolute; right: 12px; bottom: 12px; z-index: 2; opacity: .7; }
+
+        @keyframes rainbow { to { filter: hue-rotate(360deg); } }
+        #content.rainbow #text, #content.rainbow #matrix { animation: rainbow 5s linear infinite; }
+        /* iPad layout and touch controls */
+        body { background: #141418; -webkit-text-size-adjust: 100%; }
+        #display { height: 56vh; height: 56dvh; isolation: isolate; }
+        #controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr));
+            padding: 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+        #controls label { display:flex; justify-content:space-between; min-width:0; }
+        #message, #fullscreen, #hint { grid-column: 1 / -1; width:100%; }
+        #controls input, #controls button, #controls select { min-height:44px; color:white;
+            background:#292932; border:1px solid #54545d; border-radius:10px; font-size:16px; }
+        #controls input[type=color] { width:58px; padding:5px; }
+        #controls input[type=range] { width: min(120px, 53%); padding:0; accent-color:hotpink; }
+        #controls input[type=checkbox] { width:24px; min-height:24px; accent-color:hotpink; }
+        #controls button { cursor:pointer; touch-action:manipulation; }
+        #fullscreen { background:#ff69b4 !important; color:#160912 !important; font-weight:bold; }
+        #hint { font-size:13px; color:#c2c2cc; margin:0; }
+        #display.expanded { position:fixed; inset:0; width:100%; height:100%; height:100dvh; z-index:1000; }
+        #display:fullscreen { width:100%; height:100%; background:black; }
+        #display:-webkit-full-screen { width:100%; height:100%; background:black; }
+        body.presenting { overflow:hidden; overscroll-behavior:none; background:black; }
+        body.presenting #controls { visibility:hidden; }
+        #display.expanded, body.presenting #display { touch-action:none; user-select:none; -webkit-user-select:none; }
+        #exit { right: max(14px, env(safe-area-inset-right)); bottom:max(14px, env(safe-area-inset-bottom));
+            min-width:80px; min-height:48px; background:#25252b; color:white; border:1px solid #60606b; border-radius:12px;
+            opacity:1; touch-action:manipulation; }
+        body.presenting #display.show-tools #exit { display:block; }
+        @media (max-width:520px) { #controls {grid-template-columns:repeat(2,minmax(0,1fr));} #controls label {flex-wrap:wrap;} }
+    </style>
+</head>
+<body>
+    <div id="display">
+        <div id="track">
+            <div id="content">
+                <span id="text">LOVE YOU ♡</span>
+                <canvas id="matrix" aria-hidden="true"></canvas>
+            </div>
+        </div>
+        <button id="exit" aria-label="กลับหน้าตั้งค่า">กลับ</button>
+    </div>
+    <div id="controls">
+        <input type="text" id="message" placeholder="Enter your text" aria-label="Message" value="LOVE YOU ♡">
+        <button id="apply">Display</button>
+        <label>Color <input type="color" id="color" value="#ff69b4"></label>
+        <label>Size <input type="range" id="size" min="15" max="95" value="68"></label>
+        <label>Direction <select id="direction">
+            <option value="none">Static</option><option value="left" selected>Left</option>
+            <option value="right">Right</option><option value="up">Up</option><option value="down">Down</option>
+        </select></label>
+        <label>Speed <input type="range" id="speed" min="1" max="10" value="5"></label>
+        <label>Transition <select id="effect">
+            <option value="none">None</option><option value="fade" selected>Fade</option>
+            <option value="slide">Slide</option><option value="zoom">Zoom</option>
+        </select></label>
+        <label><input type="checkbox" id="led" checked> LED Matrix</label>
+        <label><input type="checkbox" id="rainbow"> Rainbow</label>
+        <button id="fullscreen">เปิดป้ายเต็มจอ · เชียร์!</button>
+        <p id="hint">ขนาดเป็น % ของความสูงป้าย • โหมด Static ย่อข้อความให้พอดี • แตะป้ายเพื่อแสดง/ซ่อนปุ่มกลับ</p>
+    </div>
+    <script>
+        const text = document.getElementById("text");
+        const message = document.getElementById("message");
+        const apply = document.getElementById("apply");
+        const display = document.getElementById("display");
+        const track = document.getElementById("track");
+        const content = document.getElementById("content");
+        const color = document.getElementById("color");
+        const size = document.getElementById("size");
+        const direction = document.getElementById("direction");
+        const speed = document.getElementById("speed");
+        const effect = document.getElementById("effect");
+        const led = document.getElementById("led");
+        const rainbow = document.getElementById("rainbow");
+        const matrix = document.getElementById("matrix");
+        const mask = document.createElement("canvas");
+        const ctx = matrix.getContext("2d");
+        const maskCtx = mask.getContext("2d", { willReadFrequently: true });
+        let activeTransition;
+
+        function updateText() {
+            text.textContent = message.value;
+            updateStyle();
+            playTransition();
+        }
+        apply.addEventListener("click", updateText);
+        message.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { apply.click(); message.blur(); } });
+
+        function updateStyle() {
+            text.style.color = color.value;
+            // Scale with the actual board height, including when the iPad rotates.
+            const fontPx = Math.max(10, display.clientHeight * Number(size.value) / 100 / 1.35);
+            text.style.fontSize = fontPx + "px";
+            if (direction.value === "none" || direction.value === "up" || direction.value === "down") {
+                const available = display.clientWidth * 0.94;
+                if (text.offsetWidth > available) text.style.fontSize = (fontPx * available / text.offsetWidth) + "px";
+            }
+            updateMotion();
+            drawLED();
+        }
+        color.addEventListener("input", updateStyle);
+        size.addEventListener("input", updateStyle);
+
+        function updateMotion() {
+            const x = (display.clientWidth + track.offsetWidth) / 2;
+            const y = (display.clientHeight + track.offsetHeight) / 2;
+            const duration = 22 - Number(speed.value) * 2;
+            track.style.setProperty("--travel-x", x + "px");
+            track.style.setProperty("--travel-y", y + "px");
+            track.style.setProperty("--duration", duration + "s");
+            track.className = direction.value;
+        }
+        direction.addEventListener("change", updateStyle);
+        speed.addEventListener("input", updateMotion);
+        let resizeFrame;
+        function scheduleLayout() {
+            cancelAnimationFrame(resizeFrame);
+            resizeFrame = requestAnimationFrame(updateStyle);
+        }
+        window.addEventListener("resize", scheduleLayout);
+        if (window.visualViewport) window.visualViewport.addEventListener("resize", scheduleLayout);
+        if (window.ResizeObserver) new ResizeObserver(scheduleLayout).observe(display);
+
+        function playTransition() {
+            activeTransition?.cancel();
+            const frames = {
+                fade: [{ opacity: 0 }, { opacity: 1 }],
+                slide: [{ opacity: 0, transform: "translateY(60px)" }, { opacity: 1, transform: "translateY(0)" }],
+                zoom: [{ opacity: 0, transform: "scale(0.5)" }, { opacity: 1, transform: "scale(1)" }]
+            };
+            if (frames[effect.value] && content.animate) {
+                activeTransition = content.animate(frames[effect.value], { duration: 700, easing: "ease-out" });
+            }
+        }
+
+        function drawLED() {
+            content.classList.toggle("led", led.checked);
+            if (!led.checked || !ctx || !maskCtx) { content.classList.remove("led"); return; }
+            const w = Math.max(1, text.offsetWidth);
+            const h = Math.max(1, text.offsetHeight);
+            // Protect canvas memory for extremely long messages.
+            if (w > 12000 || w * h > 3500000) {
+                content.classList.remove("led");
+                return;
+            }
+            try {
+            matrix.width = mask.width = w;
+            matrix.height = mask.height = h;
+            const style = getComputedStyle(text);
+            maskCtx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            maskCtx.textBaseline = "middle";
+            maskCtx.fillStyle = "white";
+            maskCtx.fillText(text.textContent, 0, h / 2);
+            const pixels = maskCtx.getImageData(0, 0, w, h).data;
+            const gap = Math.max(3, Math.round(parseFloat(style.fontSize) / 36));
+            for (let y = Math.floor(gap / 2); y < h; y += gap) {
+                for (let x = Math.floor(gap / 2); x < w; x += gap) {
+                    const alpha = pixels[(y * w + x) * 4 + 3];
+                    ctx.fillStyle = alpha > 90 ? color.value : "#201b20";
+                    ctx.beginPath();
+                    ctx.arc(x, y, gap * 0.36, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            } catch (error) { content.classList.remove("led"); }
+        }
+        led.addEventListener("change", drawLED);
+        function updateRainbow() { content.classList.toggle("rainbow", rainbow.checked); }
+        rainbow.addEventListener("change", updateRainbow);
+
+        // iPad Safari may not offer native element fullscreen. CSS is the reliable fallback.
+        let wakeLock = null;
+        let hideToolsTimer;
+        function showTools() {
+            display.classList.add("show-tools");
+            clearTimeout(hideToolsTimer);
+            hideToolsTimer = setTimeout(() => display.classList.remove("show-tools"), 3500);
+        }
+        async function keepAwake() {
+            if (!navigator.wakeLock || !document.body.classList.contains("presenting") || document.hidden) return;
+            try {
+                const lock = await navigator.wakeLock.request("screen");
+                if (document.body.classList.contains("presenting")) wakeLock = lock;
+                else await lock.release();
+            } catch (error) { /* Unsupported or denied: manual Auto-Lock settings may be needed. */ }
+        }
+        function fullscreenElement() { return document.fullscreenElement || document.webkitFullscreenElement; }
+        function cleanupPresentation() {
+            display.classList.remove("expanded", "show-tools");
+            document.body.classList.remove("presenting");
+            clearTimeout(hideToolsTimer);
+            if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+            scheduleLayout();
+        }
+        document.getElementById("fullscreen").addEventListener("click", async () => {
+            message.blur();
+            updateText();
+            saveSettings();
+            document.body.classList.add("presenting");
+            display.classList.add("expanded");
+            showTools();
+            scheduleLayout();
+            const request = display.requestFullscreen || display.webkitRequestFullscreen;
+            if (request) {
+                try { await request.call(display); } catch (error) { /* CSS fallback remains active. */ }
+            }
+            scheduleLayout();
+            keepAwake();
+        });
+        async function exitPresentation() {
+            if (fullscreenElement()) {
+                const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                if (exit) { try { await exit.call(document); } catch (error) {} }
+            }
+            cleanupPresentation();
+        }
+        document.getElementById("exit").addEventListener("click", event => {
+            event.stopPropagation();
+            exitPresentation();
+        });
+        display.addEventListener("click", () => {
+            if (!document.body.classList.contains("presenting")) return;
+            if (display.classList.contains("show-tools")) {
+                display.classList.remove("show-tools"); clearTimeout(hideToolsTimer);
+            } else showTools();
+        });
+        let wasNative = false;
+        function onFullscreenChange() {
+            const native = !!fullscreenElement();
+            if (wasNative && !native) cleanupPresentation();
+            wasNative = native;
+            scheduleLayout();
+        }
+        document.addEventListener("fullscreenchange", onFullscreenChange);
+        document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) keepAwake(); });
+        document.addEventListener("keydown", e => { if (e.key === "Escape" && document.body.classList.contains("presenting")) exitPresentation(); });
+
+        function saveSettings() {
+            const settings = { message: text.textContent, color: color.value, size: size.value,
+                direction: direction.value, speed: speed.value, effect: effect.value,
+                led: led.checked, rainbow: rainbow.checked };
+            try { localStorage.setItem("ledSettingsIPad1", JSON.stringify(settings)); } catch {}
+        }
+        function loadSettings() {
+            try {
+                const data = JSON.parse(localStorage.getItem("ledSettingsIPad1") || "null");
+                if (!data) return;
+                message.value = data.message ?? message.value;
+                text.textContent = message.value;
+                color.value = data.color ?? color.value;
+                size.value = data.size ?? size.value;
+                direction.value = data.direction ?? direction.value;
+                speed.value = data.speed ?? speed.value;
+                effect.value = data.effect ?? effect.value;
+                led.checked = Boolean(data.led);
+                rainbow.checked = Boolean(data.rainbow);
+            } catch {}
+        }
+        apply.addEventListener("click", saveSettings);
+        [color, size, direction, speed, effect, led, rainbow].forEach(control => {
+            control.addEventListener("change", saveSettings);
+        });
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleLayout);
+        loadSettings();
+        updateStyle();
+        updateRainbow();
+    </script>
+</body>
+</html>
