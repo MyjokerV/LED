@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LED Board</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #151515; color: white; font-family: Arial, sans-serif; }
+        #display {
+            width: 100%; height: 65vh; background: black;
+            display: flex; justify-content: center; align-items: center;
+            position: relative; overflow: hidden;
+        }
+        #text {
+            display: block; color: hotpink; font-size: 80px; font-weight: 900;
+            line-height: 1.35; white-space: pre; text-shadow: 0 0 20px currentColor;
+        }
+        #controls { padding: 20px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+        input, button, select { padding: 10px; font-size: 16px; max-width: 100%; }
+        label { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        #track { flex: 0 0 auto; width: max-content; }
+        #content { position: relative; }
+        @keyframes scrollLeft {
+            from { transform: translateX(var(--travel-x)); }
+            to { transform: translateX(calc(-1 * var(--travel-x))); }
+        }
+        @keyframes scrollUp {
+            from { transform: translateY(var(--travel-y)); }
+            to { transform: translateY(calc(-1 * var(--travel-y))); }
+        }
+        #track.left, #track.right { animation: scrollLeft var(--duration, 8s) linear infinite; }
+        #track.up, #track.down { animation: scrollUp var(--duration, 8s) linear infinite; }
+        #track.right, #track.down { animation-direction: reverse; }
+        #matrix { display: none; position: absolute; inset: 0; width: 100%; height: 100%; }
+        #content.led #text { visibility: hidden; }
+        #content.led #matrix { display: block; }
+        #display:fullscreen, #display.expanded { width: 100%; height: 100%; background: black; }
+        #display.expanded { position: fixed; inset: 0; z-index: 1000; }
+        #exit { display: none; position: absolute; right: 12px; bottom: 12px; z-index: 2; opacity: .7; }
+        #display:fullscreen #exit, #display.expanded #exit { display: block; }
+        @keyframes rainbow { to { filter: hue-rotate(360deg); } }
+        #content.rainbow #text, #content.rainbow #matrix { animation: rainbow 5s linear infinite; }
+    </style>
+</head>
+<body>
+    <div id="display">
+        <div id="track">
+            <div id="content">
+                <span id="text">LOVE YOU ♡</span>
+                <canvas id="matrix" aria-hidden="true"></canvas>
+            </div>
+        </div>
+        <button id="exit">Exit</button>
+    </div>
+    <div id="controls">
+        <input type="text" id="message" placeholder="Enter your text" aria-label="Message" value="LOVE YOU ♡">
+        <button id="apply">Display</button>
+        <label>Color <input type="color" id="color" value="#ff69b4"></label>
+        <label>Size <input type="range" id="size" min="30" max="200" value="80"></label>
+        <label>Direction <select id="direction">
+            <option value="none">Static</option><option value="left">Left</option>
+            <option value="right">Right</option><option value="up">Up</option><option value="down">Down</option>
+        </select></label>
+        <label>Speed <input type="range" id="speed" min="1" max="10" value="5"></label>
+        <label>Transition <select id="effect">
+            <option value="none">None</option><option value="fade">Fade</option>
+            <option value="slide">Slide</option><option value="zoom">Zoom</option>
+        </select></label>
+        <label><input type="checkbox" id="led"> LED Matrix</label>
+        <label><input type="checkbox" id="rainbow"> Rainbow</label>
+        <button id="fullscreen">Fullscreen</button>
+    </div>
+    <script>
+        const text = document.getElementById("text");
+        const message = document.getElementById("message");
+        const apply = document.getElementById("apply");
+        const display = document.getElementById("display");
+        const track = document.getElementById("track");
+        const content = document.getElementById("content");
+        const color = document.getElementById("color");
+        const size = document.getElementById("size");
+        const direction = document.getElementById("direction");
+        const speed = document.getElementById("speed");
+        const effect = document.getElementById("effect");
+        const led = document.getElementById("led");
+        const rainbow = document.getElementById("rainbow");
+        const matrix = document.getElementById("matrix");
+        const mask = document.createElement("canvas");
+        const ctx = matrix.getContext("2d");
+        const maskCtx = mask.getContext("2d", { willReadFrequently: true });
+        let activeTransition;
+
+        function updateText() {
+            text.textContent = message.value;
+            updateMotion();
+            drawLED();
+            playTransition();
+        }
+        apply.addEventListener("click", updateText);
+        message.addEventListener("keydown", e => { if (e.key === "Enter") apply.click(); });
+
+        function updateStyle() {
+            text.style.color = color.value;
+            text.style.fontSize = size.value + "px";
+            updateMotion();
+            drawLED();
+        }
+        color.addEventListener("input", updateStyle);
+        size.addEventListener("input", updateStyle);
+
+        function updateMotion() {
+            const x = (display.clientWidth + track.offsetWidth) / 2;
+            const y = (display.clientHeight + track.offsetHeight) / 2;
+            const duration = 22 - Number(speed.value) * 2;
+            track.style.setProperty("--travel-x", x + "px");
+            track.style.setProperty("--travel-y", y + "px");
+            track.style.setProperty("--duration", duration + "s");
+            track.className = direction.value;
+        }
+        direction.addEventListener("change", updateMotion);
+        speed.addEventListener("input", updateMotion);
+        window.addEventListener("resize", updateMotion);
+        document.addEventListener("fullscreenchange", updateMotion);
+
+        function playTransition() {
+            activeTransition?.cancel();
+            const frames = {
+                fade: [{ opacity: 0 }, { opacity: 1 }],
+                slide: [{ opacity: 0, transform: "translateY(60px)" }, { opacity: 1, transform: "translateY(0)" }],
+                zoom: [{ opacity: 0, transform: "scale(0.5)" }, { opacity: 1, transform: "scale(1)" }]
+            };
+            if (frames[effect.value] && content.animate) {
+                activeTransition = content.animate(frames[effect.value], { duration: 700, easing: "ease-out" });
+            }
+        }
+
+        function drawLED() {
+            content.classList.toggle("led", led.checked);
+            if (!led.checked || !ctx || !maskCtx) return;
+            const w = Math.max(1, text.offsetWidth);
+            const h = Math.max(1, text.offsetHeight);
+            // Protect canvas memory for extremely long messages.
+            if (w > 12000 || w * h > 5000000) {
+                content.classList.remove("led");
+                return;
+            }
+            matrix.width = mask.width = w;
+            matrix.height = mask.height = h;
+            const style = getComputedStyle(text);
+            maskCtx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            maskCtx.textBaseline = "middle";
+            maskCtx.fillStyle = "white";
+            maskCtx.fillText(text.textContent, 0, h / 2);
+            const pixels = maskCtx.getImageData(0, 0, w, h).data;
+            const gap = 5;
+            for (let y = 2; y < h; y += gap) {
+                for (let x = 2; x < w; x += gap) {
+                    const alpha = pixels[(y * w + x) * 4 + 3];
+                    ctx.fillStyle = alpha > 90 ? color.value : "#201b20";
+                    ctx.beginPath();
+                    ctx.arc(x, y, 1.8, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+        led.addEventListener("change", drawLED);
+        function updateRainbow() { content.classList.toggle("rainbow", rainbow.checked); }
+        rainbow.addEventListener("change", updateRainbow);
+
+        document.getElementById("fullscreen").addEventListener("click", async () => {
+            try {
+                if (display.requestFullscreen) await display.requestFullscreen();
+                else display.classList.add("expanded");
+            } catch { display.classList.add("expanded"); }
+            updateMotion();
+        });
+        document.getElementById("exit").addEventListener("click", async () => {
+            if (document.fullscreenElement) await document.exitFullscreen();
+            display.classList.remove("expanded");
+            updateMotion();
+        });
+
+        function saveSettings() {
+            const settings = { message: text.textContent, color: color.value, size: size.value,
+                direction: direction.value, speed: speed.value, effect: effect.value,
+                led: led.checked, rainbow: rainbow.checked };
+            try { localStorage.setItem("ledSettings", JSON.stringify(settings)); } catch {}
+        }
+        function loadSettings() {
+            try {
+                const data = JSON.parse(localStorage.getItem("ledSettings") || "null");
+                if (!data) return;
+                message.value = data.message ?? message.value;
+                text.textContent = message.value;
+                color.value = data.color ?? color.value;
+                size.value = data.size ?? size.value;
+                direction.value = data.direction ?? direction.value;
+                speed.value = data.speed ?? speed.value;
+                effect.value = data.effect ?? effect.value;
+                led.checked = Boolean(data.led);
+                rainbow.checked = Boolean(data.rainbow);
+            } catch {}
+        }
+        apply.addEventListener("click", saveSettings);
+        [color, size, direction, speed, effect, led, rainbow].forEach(control => {
+            control.addEventListener("change", saveSettings);
+        });
+        loadSettings();
+        updateStyle();
+        updateRainbow();
+    </script>
+</body>
+</html>
